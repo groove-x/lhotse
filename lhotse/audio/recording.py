@@ -822,6 +822,7 @@ class Recording:
         rir_channels: Optional[Sequence[int]] = None,
         room_rng_seed: Optional[int] = None,
         source_rng_seed: Optional[int] = None,
+        shift_mode: str = "per_channel",
     ) -> "Recording":
         """
         Return a new ``Recording`` that will lazily apply reverberation based on provided
@@ -838,6 +839,10 @@ class Recording:
             provided, we will generate one with as many channels as this argument specifies.
         :param room_rng_seed: The seed to be used for the room configuration.
         :param source_rng_seed: The seed to be used for the source position.
+        :param shift_mode: How the reverberated output is shifted, see
+            :class:`~lhotse.augmentation.ReverbWithImpulseResponse`. ``"per_channel"`` (default)
+            aligns each channel to its own RIR peak (removes inter-channel delays), ``"common"``
+            uses one shift for all channels (keeps inter-channel delays).
         :return: the perturbed ``Recording``.
         """
         if rir_recording is not None:
@@ -880,6 +885,7 @@ class Recording:
                 early_only=early_only,
                 rir_channels=rir_channels if rir_channels is not None else [0],
                 rir_generator=rir_generator,
+                shift_mode=shift_mode,
             )
         )
         return fastcopy(

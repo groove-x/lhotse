@@ -23,15 +23,31 @@ class ReverbWithImpulseResponse(AudioTransform):
     reverberated audio.
     Note that we enforce the --shift-output option in Kaldi's wav-reverberate utility,
     which means that the output length will be equal to the input length.
+
+    ``shift_mode`` controls how the output is shifted for multi-channel RIRs:
+
+    * ``"per_channel"`` (default, legacy behaviour): each channel is shifted by the argmax of
+      its own RIR channel. This aligns the direct path of every channel to sample 0, which
+      removes the inter-channel time differences (TDOA) of the RIR.
+    * ``"common"``: all channels are shifted by the same amount, the smallest argmax over the
+      non-silent RIR channels (i.e. the earliest direct path). Inter-channel time differences
+      of the RIR are preserved. All-zero channels are ignored when computing the shift.
     """
+
+    SHIFT_MODES = ("per_channel", "common")
 
     rir: Optional[dict] = None
     normalize_output: bool = True
     early_only: bool = False
     rir_channels: List[int] = field(default_factory=lambda: [0])
     rir_generator: Optional[Union[dict, Callable]] = None
+    shift_mode: str = "per_channel"
 
     def __post_init__(self):
+        assert (
+            self.shift_mode in self.SHIFT_MODES
+        ), f"Invalid shift_mode: {self.shift_mode} (expected one of {self.SHIFT_MODES})"
+
         if isinstance(self.rir, dict):
             from lhotse.serialization import deserialize_item
 
@@ -58,7 +74,7 @@ class ReverbWithImpulseResponse(AudioTransform):
         from lhotse import Recording
         from lhotse.cut import Cut
 
-        return {
+        d = {
             "name": type(self).__name__,
             "kwargs": {
                 "rir": self.rir.to_dict()
@@ -72,6 +88,11 @@ class ReverbWithImpulseResponse(AudioTransform):
                 else self.rir_generator.to_dict(),
             },
         }
+        # Only serialize a non-default shift_mode, so that manifests written with the default
+        # stay identical to (and readable by) lhotse versions without this option.
+        if self.shift_mode != "per_channel":
+            d["kwargs"]["shift_mode"] = self.shift_mode
+        return d
 
     def __call__(
         self,
@@ -130,6 +151,13 @@ class ReverbWithImpulseResponse(AudioTransform):
         # Initialize output matrix with the specified input channel.
         augmented = np.zeros((D_out, N_out), dtype=samples.dtype)
 
+        if self.shift_mode == "common":
+            # Same shift for all channels: the earliest direct path among non-silent channels.
+            peaks = [
+                int(np.argmax(rir_[d])) for d in range(D_out) if np.any(rir_[d] != 0)
+            ]
+            common_shift = min(peaks) if peaks else 0
+
         for d in range(D_out):
             d_in = 0 if input_is_mono else d
             augmented[d, :N_in] = samples[d_in]
@@ -140,7 +168,10 @@ class ReverbWithImpulseResponse(AudioTransform):
             aug_d = convolve1d(
                 torch.from_numpy(samples[d_in]), torch.from_numpy(rir_d)
             ).numpy()
-            shift_index = np.argmax(rir_d)
+            if self.shift_mode == "common":
+                shift_index = common_shift
+            else:
+                shift_index = np.argmax(rir_d)
             augmented[d, :] = aug_d[shift_index: shift_index + N_out]
 
             if self.normalize_output:

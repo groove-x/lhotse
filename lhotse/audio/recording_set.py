@@ -324,6 +324,7 @@ class RecordingSet(Serializable, AlgorithmMixin):
         rir_channels: List[int] = [0],
         room_rng_seed: Optional[int] = None,
         source_rng_seed: Optional[int] = None,
+        shift_mode: str = "per_channel",
     ) -> "RecordingSet":
         """
         Return a new ``RecordingSet`` that will lazily apply reverberation based on provided
@@ -340,6 +341,10 @@ class RecordingSet(Serializable, AlgorithmMixin):
             as this argument specifies.
         :param room_rng_seed: The seed to be used for the room configuration.
         :param source_rng_seed: The seed to be used for the source positions.
+        :param shift_mode: How the reverberated output is shifted, see
+            :class:`~lhotse.augmentation.ReverbWithImpulseResponse`. ``"per_channel"`` (default)
+            aligns each channel to its own RIR peak (removes inter-channel delays), ``"common"``
+            uses one shift for all channels (keeps inter-channel delays).
         :return: a ``RecordingSet`` containing the perturbed ``Recording`` objects.
         """
         rir_recordings = list(rir_recordings)
@@ -352,6 +357,7 @@ class RecordingSet(Serializable, AlgorithmMixin):
                 rir_channels=rir_channels,
                 room_rng_seed=room_rng_seed,
                 source_rng_seed=source_rng_seed,
+                shift_mode=shift_mode,
             )
             for r in self
         )

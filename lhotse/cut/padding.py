@@ -382,6 +382,7 @@ class PaddingCut(Cut):
         rir_channels: List[int] = [0],
         room_rng_seed: Optional[int] = None,
         source_rng_seed: Optional[int] = None,
+        shift_mode: str = "per_channel",
     ) -> "PaddingCut":
         """
         Return a new ``PaddingCut`` that will "mimic" the effect of reverberation with impulse response
@@ -393,6 +394,10 @@ class PaddingCut(Cut):
         :param affix_id: When true, we will modify the ``PaddingCut.id`` field
             by affixing it with "_rvb".
         :param rir_channels: The channels of the impulse response to use.
+        :param shift_mode: How the reverberated output is shifted, see
+            :class:`~lhotse.augmentation.ReverbWithImpulseResponse`. ``"per_channel"`` (default)
+            aligns each channel to its own RIR peak (removes inter-channel delays), ``"common"``
+            uses one shift for all channels (keeps inter-channel delays).
         :return: a modified copy of the current ``PaddingCut``.
         """
 

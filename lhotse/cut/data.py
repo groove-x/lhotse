@@ -1050,6 +1050,7 @@ class DataCut(Cut, CustomFieldMixin, metaclass=ABCMeta):
         rir_channels: List[int] = [0],
         room_rng_seed: Optional[int] = None,
         source_rng_seed: Optional[int] = None,
+        shift_mode: str = "per_channel",
     ) -> "DataCut":
         ...
 

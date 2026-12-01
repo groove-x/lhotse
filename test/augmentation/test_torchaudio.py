@@ -188,6 +188,129 @@ def test_serialize_deserialize_transform_reverb(mono_rir, recording_to_dict):
     assert reverb_orig == reverb
 
 
+def _reverb_per_channel_reference(samples, rir):
+    """Legacy (pre-``shift_mode``) implementation: each channel is shifted by its own RIR argmax."""
+    out = np.zeros((rir.shape[0], samples.shape[1]), dtype=samples.dtype)
+    for d in range(rir.shape[0]):
+        aug_d = np.convolve(samples[0], rir[d])
+        shift = np.argmax(rir[d])
+        out[d] = aug_d[shift : shift + samples.shape[1]]
+    return out
+
+
+@pytest.mark.parametrize("shift_mode", [None, "per_channel"])
+def test_reverb_shift_mode_per_channel_matches_legacy(
+    mono_audio, multi_channel_rir, shift_mode
+):
+    kwargs = {} if shift_mode is None else {"shift_mode": shift_mode}
+    rir_channels = [0, 1, 2, 3]
+    augment_fn = ReverbWithImpulseResponse(
+        rir=multi_channel_rir,
+        normalize_output=False,
+        rir_channels=rir_channels,
+        **kwargs,
+    )
+    assert augment_fn.shift_mode == "per_channel"
+    augmented = augment_fn(mono_audio, sampling_rate=SAMPLING_RATE)
+    legacy_fn = ReverbWithImpulseResponse(
+        rir=multi_channel_rir, normalize_output=False, rir_channels=rir_channels
+    )
+    np.testing.assert_array_equal(
+        augmented, legacy_fn(mono_audio, sampling_rate=SAMPLING_RATE)
+    )
+    rir = multi_channel_rir.load_audio(channels=rir_channels)
+    reference = _reverb_per_channel_reference(mono_audio, rir)
+    np.testing.assert_allclose(augmented, reference, atol=1e-5)
+
+
+def test_reverb_shift_mode_common_keeps_rir_delays(mono_audio, multi_channel_rir):
+    rir_channels = [0, 1, 2, 3, 4, 5, 6, 7]
+    rir = multi_channel_rir.load_audio(channels=rir_channels)
+    peaks = np.argmax(rir, axis=1)
+    common_shift = peaks.min()
+    per_channel = ReverbWithImpulseResponse(
+        rir=multi_channel_rir, normalize_output=False, rir_channels=rir_channels
+    )(mono_audio, sampling_rate=SAMPLING_RATE)
+    common = ReverbWithImpulseResponse(
+        rir=multi_channel_rir,
+        normalize_output=False,
+        rir_channels=rir_channels,
+        shift_mode="common",
+    )(mono_audio, sampling_rate=SAMPLING_RATE)
+    N = mono_audio.shape[1]
+    for d in range(len(rir_channels)):
+        delay = peaks[d] - common_shift
+        # Channel d is delayed w.r.t. the earliest channel exactly by its RIR peak offset.
+        np.testing.assert_array_equal(common[d, delay:], per_channel[d, : N - delay])
+
+
+def test_reverb_shift_mode_common_with_synthetic_delays(tmp_path, deterministic_rng):
+    import soundfile as sf
+
+    delays = [40, 33, 52, 30]
+    rir = np.zeros((len(delays) + 1, 800), dtype=np.float32)
+    for d, delay in enumerate(delays):
+        rir[d, delay] = 1.0
+        rir[d, delay + 100] = 0.3  # a reflection
+    # The last channel is silent and must not affect the common shift.
+    path = tmp_path / "rir.wav"
+    sf.write(path, rir.T, SAMPLING_RATE, subtype="FLOAT")
+    rir_rec = Recording.from_file(path)
+    x = np.random.randn(1, 4000).astype(np.float32)
+    out = ReverbWithImpulseResponse(
+        rir=rir_rec,
+        normalize_output=False,
+        rir_channels=list(range(len(delays) + 1)),
+        shift_mode="common",
+    )(x, sampling_rate=SAMPLING_RATE)
+    N = x.shape[1]
+    for d, delay in enumerate(delays):
+        rel = delay - min(delays)
+        expected = np.zeros(N, dtype=np.float32)
+        expected[rel:] = x[0, : N - rel]
+        expected[rel + 100 :] += 0.3 * x[0, : N - rel - 100]
+        np.testing.assert_allclose(out[d], expected, atol=1e-5)
+    np.testing.assert_array_equal(out[-1], 0.0)
+
+
+def test_reverb_shift_mode_invalid(mono_rir):
+    with pytest.raises(AssertionError):
+        ReverbWithImpulseResponse(rir=mono_rir, shift_mode="unknown")
+
+
+def test_serialize_deserialize_transform_reverb_shift_mode(mono_rir):
+    # Default: the key is not serialized, so the dict is the same as before the option existed.
+    reverb_default = ReverbWithImpulseResponse(rir=mono_rir)
+    data_default = reverb_default.to_dict()
+    assert "shift_mode" not in data_default["kwargs"]
+    assert ReverbWithImpulseResponse.from_dict(data_default).shift_mode == "per_channel"
+    # Common: round trip keeps the option.
+    reverb_common = ReverbWithImpulseResponse(rir=mono_rir, shift_mode="common")
+    data_common = reverb_common.to_dict()
+    assert data_common["kwargs"]["shift_mode"] == "common"
+    restored = AudioTransform.from_dict(data_common)
+    assert restored == reverb_common
+    assert restored.shift_mode == "common"
+
+
+@pytest.mark.parametrize("shift_mode", ["per_channel", "common"])
+def test_cut_reverb_rir_passes_shift_mode(recording, multi_channel_rir, shift_mode):
+    from lhotse.cut import CutSet
+
+    cut = recording.to_cut()
+    cut_rvb = cut.reverb_rir(
+        multi_channel_rir,
+        normalize_output=False,
+        rir_channels=[0, 1, 2, 3],
+        shift_mode=shift_mode,
+    )
+    transform = cut_rvb.recording.transforms[-1]
+    assert isinstance(transform, ReverbWithImpulseResponse)
+    assert transform.shift_mode == shift_mode
+    restored = CutSet.from_dicts([cut_rvb.to_dict()])[0]
+    assert restored.recording.transforms[-1].shift_mode == shift_mode
+
+
 def test_serialize_deserialize_transform_reverb_without_rir():
     rir_generator = FastRandomRIRGenerator()
     reverb_orig = ReverbWithImpulseResponse(rir_generator=rir_generator)

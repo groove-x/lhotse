@@ -157,6 +157,7 @@ class MonoCut(DataCut):
         rir_channels: Sequence[int] = (0,),
         room_rng_seed: Optional[int] = None,
         source_rng_seed: Optional[int] = None,
+        shift_mode: str = "per_channel",
     ) -> DataCut:
         """
         Return a new ``DataCut`` that will convolve the audio with the provided impulse response.
@@ -177,6 +178,10 @@ class MonoCut(DataCut):
             If multiple channels are specified, this will produce a MultiCut instead of a MonoCut.
         :param room_rng_seed: The seed for the room configuration.
         :param source_rng_seed: The seed for the source position.
+        :param shift_mode: How the reverberated output is shifted, see
+            :class:`~lhotse.augmentation.ReverbWithImpulseResponse`. ``"per_channel"`` (default)
+            aligns each channel to its own RIR peak (removes inter-channel delays), ``"common"``
+            uses one shift for all channels (keeps inter-channel delays).
         :return: a modified copy of the current ``MonoCut``.
         """
         # Pre-conditions
@@ -215,6 +220,7 @@ class MonoCut(DataCut):
                 rir_channels=rir_channels,
                 room_rng_seed=room_rng_seed,
                 source_rng_seed=source_rng_seed,
+                shift_mode=shift_mode,
             )
             # Match the supervision's id (and it's underlying recording id).
             supervisions_rvb = [
@@ -244,6 +250,7 @@ class MonoCut(DataCut):
                 rir_channels=rir_channels,
                 room_rng_seed=room_rng_seed,
                 source_rng_seed=source_rng_seed,
+                shift_mode=shift_mode,
             )
             # Match the supervision's id (and it's underlying recording id).
             supervisions_rvb = [

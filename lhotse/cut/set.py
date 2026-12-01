@@ -1657,6 +1657,7 @@ class CutSet(Serializable, AlgorithmMixin):
         early_only: bool = False,
         affix_id: bool = True,
         rir_channels: List[int] = [0],
+        shift_mode: str = "per_channel",
     ) -> "CutSet":
         """
         Return a new :class:`~lhotse.cut.CutSet` that contains original cuts convolved with
@@ -1675,6 +1676,10 @@ class CutSet(Serializable, AlgorithmMixin):
         :param rir_channels: The channels of the impulse response to use. By default, first channel will be used.
             If it is a multi-channel RIR, applying RIR will produce MixedCut. If no RIR is
             provided, we will generate one with as many channels as this argument specifies.
+        :param shift_mode: How the reverberated output is shifted, see
+            :class:`~lhotse.augmentation.ReverbWithImpulseResponse`. ``"per_channel"`` (default)
+            aligns each channel to its own RIR peak (removes inter-channel delays), ``"common"``
+            uses one shift for all channels (keeps inter-channel delays).
         :return: a modified copy of the ``CutSet``.
         """
         rir_recordings = list(rir_recordings) if rir_recordings else None
@@ -1686,6 +1691,7 @@ class CutSet(Serializable, AlgorithmMixin):
                 early_only=early_only,
                 affix_id=affix_id,
                 rir_channels=rir_channels,
+                shift_mode=shift_mode,
             )
         )
 
